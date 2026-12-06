@@ -1,8 +1,8 @@
 # Auditoria do Trabalho 3 (GMIC / WSOD) — achados e propostas
 
-Status: código, artigo, roteiros e slides.md corrigidos (2026-12-06). Pendente: deck do Canva (seção F), compilar LaTeX, rodar com PyTorch.
+Status: código, artigo, roteiros e slides.md corrigidos (2026-12-06). Pendente: compilar LaTeX, rodar com PyTorch.
 
-## F. Deck do Canva `DAHbBE7J4gk` (22 páginas) — mudanças propostas, ainda NÃO aplicadas
+## F. Deck do Canva `DAHbBE7J4gk` (22 páginas) — APLICADAS em 2026-12-06
 
 | Pág. | Trecho atual | Trocar por |
 |---|---|---|
