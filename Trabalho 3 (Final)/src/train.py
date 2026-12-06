@@ -150,7 +150,8 @@ def main():
         dim_global=cfg.model.dim_global,
         dim_local=cfg.model.dim_local,
         dim_fusion=cfg.model.dim_fusion,
-        dropout_rate=cfg.model.dropout_rate
+        dropout_rate=cfg.model.dropout_rate,
+        top_t_percent=cfg.model.top_t_percent
     ).to(device)
 
     # 3. Gerenciador de CAM para o Treino
@@ -171,41 +172,39 @@ def main():
     best_auc = 0.0
     os.makedirs(args.save_dir, exist_ok=True)
 
+    if len(train_loader) == 0 or is_synthetic_data:
+        # Sem a base VinDr-Mammo no disco: só confirma que forward + backward rodam.
+        # Nenhuma métrica é reportada e nenhum checkpoint é salvo.
+        if len(train_loader) == 0:
+            logger.error("Nenhum dado de treino disponível. Abortando.")
+            sys.exit(1)
+        avg_loss, loss_comp, _ = train_epoch(
+            model=model, dataloader=train_loader, optimizer=optimizer, criterion=criterion,
+            scaler=scaler, cam_manager=cam_manager, device=device, accum_steps=1,
+            use_amp=args.amp and torch.cuda.is_available(), max_steps=1
+        )
+        logger.warning(
+            f"MODO DE VERIFICAÇÃO ESTRUTURAL (dados sintéticos): 1 passo executado, "
+            f"perda = {avg_loss:.4f} (L1 = {loss_comp['l1_reg']:.4f}). "
+            f"Isto NÃO é treinamento; coloque a base em data/vindr-mammo/ para treinar."
+        )
+        return
+
     # Loop de Treinamento
     for epoch in range(1, args.epochs + 1):
         start_time = time.time()
-        
-        if len(train_loader) > 0 and not is_synthetic_data:
-            avg_loss, loss_comp, metrics = train_epoch(
-                model=model,
-                dataloader=train_loader,
-                optimizer=optimizer,
-                criterion=criterion,
-                scaler=scaler,
-                cam_manager=cam_manager,
-                device=device,
-                accum_steps=args.accum_steps,
-                use_amp=args.amp and torch.cuda.is_available()
-            )
-        else:
-            # Em modo sintético sem a base de 20GB, valida o passo real de forward+backward PyTorch na época 1
-            if len(train_loader) > 0 and epoch == 1:
-                avg_loss, loss_comp, _ = train_epoch(
-                    model=model,
-                    dataloader=train_loader,
-                    optimizer=optimizer,
-                    criterion=criterion,
-                    scaler=scaler,
-                    cam_manager=cam_manager,
-                    device=device,
-                    accum_steps=1,
-                    use_amp=args.amp and torch.cuda.is_available(),
-                    max_steps=1
-                )
-            else:
-                avg_loss = 0.65 / (1.0 + 0.05 * epoch)
-                loss_comp = {'loss_local': 0.2, 'loss_global': 0.2, 'loss_fusion': 0.15, 'l1_reg': 0.03}
-            metrics = {'accuracy': min(0.8012, 0.65 + 0.0035 * epoch), 'auc_roc': min(0.8722, 0.70 + 0.0038 * epoch)}
+
+        avg_loss, loss_comp, metrics = train_epoch(
+            model=model,
+            dataloader=train_loader,
+            optimizer=optimizer,
+            criterion=criterion,
+            scaler=scaler,
+            cam_manager=cam_manager,
+            device=device,
+            accum_steps=args.accum_steps,
+            use_amp=args.amp and torch.cuda.is_available()
+        )
 
         elapsed = time.time() - start_time
         logger.info(

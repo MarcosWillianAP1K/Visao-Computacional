@@ -23,6 +23,9 @@ class ModelConfig:
     dim_fusion: int = 256
     dropout_rate: float = 0.3
 
+    # Pooling top-t% do mapa de saliência global (valor usado no GMIC de Shen et al.)
+    top_t_percent: float = 0.02
+
     # Função de perda: peso de esparsidade L1 sobre o mapa de ativação da classe
     beta_sparsity: float = 3.26
 

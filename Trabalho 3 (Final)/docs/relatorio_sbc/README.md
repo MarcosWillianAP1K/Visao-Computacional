@@ -62,5 +62,5 @@ latexmk -pdf main.tex
 
 - **Rigor Metodológico**: Equacionamento completo da arquitetura GMIC, função de perda multi-ramo com regularização L1 ($\beta = 3,26$) e dos 5 geradores de CAM (Zhou, Selvaraju, Chattopadhay, Fu e Jiang).
 - **Engenharia de Software e Hardware**: Detalhamento das mitigações computacionais via Precisão Mista Automática (AMP FP16) e Acumulação de Gradientes (batch virtual de 6 imagens).
-- **Auditoria Crítica da Literatura (Errata Técnica)**: Demonstração analítica formal de que a métrica reportada como "FNR = 88.52%" na Tabela 1 de Sampaio & Cordeiro é na realidade a Taxa de Verdadeiros Negativos (TNR / Especificidade), pois $\text{TPR} = 71.88\% \implies \text{FNR} = 1 - \text{TPR} = 28.12\%$.
+- **Transparência sobre a reprodução**: Tabela de desvios em relação ao artigo original e seção de limitações. Os números das Tabelas 1 e 2 são os publicados por Sampaio & Cordeiro; a reimplementação foi verificada em dados sintéticos.
 - **Avaliação de Impacto Clínico**: Discussão minuciosa sobre a viabilidade da taxa de falsos positivos por imagem (0.88 FPPI do modelo campeão vs colapso de 4.19 FPPI do Layer-CAM).

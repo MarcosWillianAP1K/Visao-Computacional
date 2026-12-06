@@ -31,7 +31,7 @@ class GMICLoss(nn.Module if torch else object):
     def forward(self, outputs: dict, target):
         """
         outputs: dicionário retornado pelo GMIC com chaves:
-                 'y_local', 'y_global', 'y_fusion', 'cam_map'
+                 'y_local', 'y_global', 'y_fusion', 'saliency_map'
                  (e opcionalmente 'logits_local', 'logits_global', 'logits_fusion')
         target: tensor [B] contendo o rótulo de imagem (0 = normal, 1 = massa)
         """
@@ -53,8 +53,10 @@ class GMICLoss(nn.Module if torch else object):
                 loss_global = self.bce_prob(y_glo, target)
                 loss_fusion = self.bce_prob(y_fus, target)
 
-        # 2. Termo de Regularização L1 de Esparsidade sobre o Mapa de Ativação
-        cam_map = outputs['cam_map'].float()  # [B, 1, Hg, Wg]
+        # 2. Termo de Regularização L1 de Esparsidade sobre o mapa de saliência do ramo global.
+        # Usa o mapa diferenciável (não o CAM de seleção de patches, que é calculado sem grafo
+        # e deixaria beta sem efeito quando o treino usa um CAM de gradiente).
+        cam_map = outputs['saliency_map'].float()  # [B, 1, Hg, Wg]
 
         # Norma L1 espacial somada sobre altura e largura, normalizada pela área espacial
         Hg, Wg = cam_map.shape[-2], cam_map.shape[-1]

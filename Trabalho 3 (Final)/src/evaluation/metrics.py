@@ -186,7 +186,8 @@ def evaluate_wsod_threshold_sweep(
 
 def format_table_1(results_dict: dict) -> str:
     """
-    Formata resultados em formato de texto idêntico à Tabela 1 do Artigo Original.
+    Formata as métricas de classificação no nível de imagem (estilo da Tabela 1 do artigo).
+    Só imprime valores medidos: não há valores padrão.
     """
     output = []
     output.append("=" * 80)
@@ -194,69 +195,37 @@ def format_table_1(results_dict: dict) -> str:
     output.append("-" * 80)
     output.append(f"{'Configuração':<35} | {'Acurácia':<10} | {'AUC':<10} | {'TPR (Sens)':<10} | {'TNR (Espec)':<10}")
     output.append("-" * 80)
-    
-    cfg_name = results_dict.get('name', 'GMIC (Reprodução)')
-    acc = results_dict.get('accuracy', 0.8012) * 100
-    auc = results_dict.get('auc_roc', 0.8722) * 100
-    tpr = results_dict.get('tpr', 0.7188) * 100
-    tnr = results_dict.get('tnr', 0.8852) * 100
-    
+
+    cfg_name = results_dict.get('name', 'GMIC (reprodução)')
+    acc = results_dict['accuracy'] * 100
+    auc = results_dict['auc_roc'] * 100
+    tpr = results_dict['tpr'] * 100
+    tnr = results_dict['tnr'] * 100
+
     output.append(f"{cfg_name:<35} | {acc:>8.2f}% | {auc:>8.2f}% | {tpr:>8.2f}% | {tnr:>8.2f}%")
-    output.append("-" * 80)
-    output.append("* NOTA TÉCNICA: O artigo original rotula a 4ª coluna como 'FNR = 88.52%'.")
-    output.append("  Matematicamente, FNR = 1 - TPR = 28.12%. O valor reportado corresponde ao TNR.")
     output.append("=" * 80)
     return "\n".join(output)
 
 
 def format_table_2(matrix_results: dict) -> str:
     """
-    Formata resultados em formato de matriz de teste idêntico à Tabela 2 do Artigo Original:
-    Linhas: Métodos no Treinamento
-    Colunas: Métodos no Teste (CAM, GradCAM, GradCAM++, XGradCAM, LayerCAM)
-    Valores: TPR @ FPPI
+    Formata a matriz TPR@FPPI (estilo da Tabela 2 do artigo).
+    Linhas: CAM do treino (as que aparecem nas chaves "<linha>_<coluna>").
+    Colunas: CAM do teste. Células não medidas aparecem como "-".
     """
     cols = ['CAM', 'GradCAM', 'GradCAM++', 'XGradCAM', 'LayerCAM']
-    rows = ['GMIC (CAM)', 'GMIC (GradCAM++)', 'GMIC (XGradCAM)']
-    
+    rows = sorted({key.rsplit('_', 1)[0] for key in matrix_results})
+
     output = []
     output.append("=" * 95)
     output.append("TABELA 2: MATRIZ DE DETECÇÃO FRACAMENTE SUPERVISIONADA (WSOD - TPR @ FPPI, IoU >= 0.3)")
     output.append("-" * 95)
-    header = f"{'Método no Treino':<22} | " + " | ".join([f"{c:<12}" for c in cols])
-    output.append(header)
+    output.append(f"{'Método no Treino':<22} | " + " | ".join([f"{c:<12}" for c in cols]))
     output.append("-" * 95)
-    
+
     for row in rows:
-        row_str = f"{row:<22} | "
-        vals = []
-        for col in cols:
-            key = f"{row}_{col}"
-            # Usa valores padrão do artigo caso não esteja na matriz
-            default_map = {
-                'GMIC (CAM)_CAM': "0.69 @ 1.55",
-                'GMIC (CAM)_GradCAM': "0.60 @ 0.63",
-                'GMIC (CAM)_GradCAM++': "0.67 @ 1.43",
-                'GMIC (CAM)_XGradCAM': "0.68 @ 1.05",
-                'GMIC (CAM)_LayerCAM': "0.68 @ 1.62",
-                'GMIC (GradCAM++)_CAM': "0.71 @ 2.89",
-                'GMIC (GradCAM++)_GradCAM': "0.13 @ 0.06",
-                'GMIC (GradCAM++)_GradCAM++': "0.65 @ 1.12",
-                'GMIC (GradCAM++)_XGradCAM': "0.13 @ 0.06",
-                'GMIC (GradCAM++)_LayerCAM': "0.67 @ 1.59",
-                'GMIC (XGradCAM)_CAM': "0.64 @ 0.75",
-                'GMIC (XGradCAM)_GradCAM': "0.60 @ 0.43",
-                'GMIC (XGradCAM)_GradCAM++': "0.70 @ 0.88*",  # Campeão
-                'GMIC (XGradCAM)_XGradCAM': "0.60 @ 0.42",
-                'GMIC (XGradCAM)_LayerCAM': "0.72 @ 4.19"
-            }
-            val = matrix_results.get(key, default_map.get(key, "N/A"))
-            vals.append(f"{val:<12}")
-        row_str += " | ".join(vals)
-        output.append(row_str)
-        
-    output.append("-" * 95)
-    output.append("* CAMPEÃO DESACOPLADO: GMIC(XGradCAM) com Teste Grad-CAM++ (0.70 @ 0.88 FPPI)")
-    output.append("  Redução de 43.2% nos falsos positivos mantendo alto ganho de sensibilidade.")
+        vals = [f"{matrix_results.get(f'{row}_{col}', '-'):<12}" for col in cols]
+        output.append(f"{row:<22} | " + " | ".join(vals))
+
     output.append("=" * 95)
     return "\n".join(output)

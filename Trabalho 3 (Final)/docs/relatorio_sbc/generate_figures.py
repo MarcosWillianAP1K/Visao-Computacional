@@ -181,10 +181,10 @@ def generate_fig2_vindr_projections():
                 linewidth=2.0, edgecolor='#22c55e', facecolor='none'
             )
             ax.add_patch(rect)
-            ax.text(xmin, ymin - 10, "Massa (BI-RADS 4/5)", color='#22c55e', fontsize=8, fontweight='bold',
+            ax.text(xmin, ymin - 10, "Massa (ilustrativa)", color='#22c55e', fontsize=8, fontweight='bold',
                     bbox=dict(boxstyle='round,pad=0.15', facecolor='black', alpha=0.65, edgecolor='none'))
 
-    plt.suptitle("Exemplos de Projeções Mamográficas FFDM (CC e MLO Bilateral) e Anotações Padrão-Ouro",
+    plt.suptitle("Ilustração SINTÉTICA das projeções CC e MLO (não são exames reais)",
                  fontsize=11.5, fontweight='bold', y=1.02)
     plt.tight_layout()
     plt.savefig("figures/fig2_vindr_projections.png", dpi=160, bbox_inches='tight')
@@ -268,7 +268,7 @@ def generate_fig3_cam_comparison():
             if row_idx == 0:
                 ax.set_title(cols[col_idx], fontsize=9.5, fontweight='bold')
 
-    plt.suptitle("Comparação Qualitativa de Localização WSOD (Verde: Especialista | Vermelho Tracejado: Caixa Predita)",
+    plt.suptitle("Ilustração SINTÉTICA do comportamento descrito para cada CAM (não é saída do modelo)",
                  fontsize=11.5, fontweight='bold', y=1.01)
     plt.tight_layout()
     plt.savefig("figures/fig3_cam_comparison.png", dpi=160, bbox_inches='tight')
@@ -321,7 +321,7 @@ def generate_fig4_froc_tradeoff():
     ax1.set_ylim(0.55, 0.76)
     ax1.set_xlabel("Falsos Positivos por Imagem (FPPI) — Menor é Melhor", fontsize=9.5, fontweight='bold')
     ax1.set_ylabel("Sensibilidade de Detecção (TPR, IoU ≥ 0,3)", fontsize=9.5, fontweight='bold')
-    ax1.set_title("(a) Trade-off Clínico TPR × FPPI no VinDr-Mammo", fontsize=10.5, fontweight='bold')
+    ax1.set_title("(a) TPR × FPPI — dados de Sampaio & Cordeiro (2022)", fontsize=10.5, fontweight='bold')
     ax1.grid(True, linestyle='--', alpha=0.4)
     ax1.legend(loc='lower right', fontsize=8)
 

@@ -188,9 +188,11 @@ class VinDrMammoDataset(Dataset):
             
         if os.path.exists(img_path):
             image = read_mammogram_image(img_path)
-        else:
-            # Fantoma mamográfico sintético realista caso a base real ainda não tenha sido baixada
+        elif self.is_synthetic:
+            # Fantoma sintético só no modo de verificação estrutural (sem CSV da base real)
             image = generate_synthetic_mammogram(self.target_size, parsed_boxes if label == 1.0 else [], seed=42 + idx)
+        else:
+            raise FileNotFoundError(f"Imagem '{image_id}' listada no CSV não encontrada em {self.images_dir}")
             
         h_orig, w_orig = image.shape
 

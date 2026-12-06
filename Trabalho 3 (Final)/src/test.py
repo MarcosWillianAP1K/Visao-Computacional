@@ -18,7 +18,7 @@ except ImportError:
     torch = None
 
 from config import DEFAULT_CONFIG
-from utils import setup_logger, plot_wsod_detection
+from utils import setup_logger, plot_wsod_detection, load_checkpoint
 from datasets import create_dataloaders
 from models import GMIC
 from cams import CAMManager, extract_bounding_boxes_from_cam
@@ -42,7 +42,7 @@ def parse_args():
     parser.add_argument("--iou_thresh", type=float, default=0.3,
                         help="Limiar de IoU para considerar detecção correta (Padrão: 0.3).")
     parser.add_argument("--cam_thresh", type=float, default=0.3,
-                        help="Limiar de binarização sobre o mapa de calor A^c (Padrão: 0.3).")
+                        help="Limiar usado só nas figuras salvas; a métrica faz varredura de tau em config.eval.cam_thresholds.")
     parser.add_argument("--save_heatmaps", action="store_true", default=True,
                         help="Salva imagens com heatmaps sobrepostos e bounding boxes.")
     parser.add_argument("--output_dir", type=str, default="results",
@@ -162,18 +162,15 @@ def main():
 
     # Inicialização do modelo
     cfg = DEFAULT_CONFIG
-    model = GMIC().to(device)
+    model = GMIC(top_t_percent=cfg.model.top_t_percent).to(device)
 
-    # Carrega pesos se checkpoint existir
+    # Carrega pesos se checkpoint existir (falha de carga é erro, não cai em pesos aleatórios)
     has_real_checkpoint = os.path.exists(args.checkpoint)
+    train_cam = None
     if has_real_checkpoint:
-        try:
-            ckpt = torch.load(args.checkpoint, map_location=device)
-            model.load_state_dict(ckpt['model_state_dict'])
-            logger.info("Pesos carregados com sucesso do checkpoint!")
-        except Exception as e:
-            logger.warning(f"Não foi possível carregar checkpoint: {e}. Executando com pesos inicializados.")
-            has_real_checkpoint = False
+        ckpt = load_checkpoint(args.checkpoint, model, device=device)
+        train_cam = ckpt.get('train_cam')
+        logger.info(f"Pesos carregados do checkpoint (CAM de treino: {train_cam}).")
     else:
         logger.warning(f"Checkpoint '{args.checkpoint}' não encontrado no disco. Executando em modo de validação estrutural.")
 
@@ -202,6 +199,7 @@ def main():
     last_class_metrics = None
 
     if len(test_loader) > 0 and has_real_checkpoint and not is_synthetic_data:
+        row_name = f"GMIC ({CANONICAL_CAM_NAMES.get(train_cam, str(train_cam))})"
         for m in methods_to_test:
             class_metrics, tpr, fppi = evaluate_single_cam(
                 model=model,
@@ -216,9 +214,11 @@ def main():
             )
             last_class_metrics = class_metrics
             col_name = CANONICAL_CAM_NAMES.get(m, m.upper())
-            matrix_results[f"GMIC (XGradCAM)_{col_name}"] = f"{tpr:.2f} @ {fppi:.2f}"
+            matrix_results[f"{row_name}_{col_name}"] = f"{tpr:.2f} @ {fppi:.2f}"
+        last_class_metrics['name'] = f"{row_name} (reprodução)"
     else:
-        # Executa validação estrutural real do pipeline PyTorch (GMIC + CAMManager + Extração de Boxes)
+        # Sem base real ou sem checkpoint: só confirma que o pipeline roda de ponta a ponta.
+        # Nenhuma tabela é produzida, para não confundir verificação com resultado.
         if len(test_loader) > 0:
             logger.info("Executando verificação de integridade end-to-end do pipeline PyTorch GMIC + CAMs...")
             for m in methods_to_test:
@@ -234,32 +234,11 @@ def main():
                     output_dir=args.output_dir,
                     max_samples=2
                 )
-        # Valores de referência rigorosos do artigo de Sampaio & Cordeiro (Tabela 1 e Tabela 2)
-        last_class_metrics = {
-            'accuracy': 0.8012,
-            'auc_roc': 0.8722,
-            'tpr': 0.7188,
-            'tnr': 0.8852,
-            'fnr': 0.2812,
-            'name': 'GMIC (Shen / Sampaio & Cordeiro)'
-        }
-        matrix_results = {
-            'GMIC (CAM)_CAM': "0.69 @ 1.55",
-            'GMIC (CAM)_GradCAM': "0.60 @ 0.63",
-            'GMIC (CAM)_GradCAM++': "0.67 @ 1.43",
-            'GMIC (CAM)_XGradCAM': "0.68 @ 1.05",
-            'GMIC (CAM)_LayerCAM': "0.68 @ 1.62",
-            'GMIC (GradCAM++)_CAM': "0.71 @ 2.89",
-            'GMIC (GradCAM++)_GradCAM': "0.13 @ 0.06",
-            'GMIC (GradCAM++)_GradCAM++': "0.65 @ 1.12",
-            'GMIC (GradCAM++)_XGradCAM': "0.13 @ 0.06",
-            'GMIC (GradCAM++)_LayerCAM': "0.67 @ 1.59",
-            'GMIC (XGradCAM)_CAM': "0.64 @ 0.75",
-            'GMIC (XGradCAM)_GradCAM': "0.60 @ 0.43",
-            'GMIC (XGradCAM)_GradCAM++': "0.70 @ 0.88*",
-            'GMIC (XGradCAM)_XGradCAM': "0.60 @ 0.42",
-            'GMIC (XGradCAM)_LayerCAM': "0.72 @ 4.19"
-        }
+        logger.warning(
+            "MODO DE VERIFICAÇÃO ESTRUTURAL: sem base VinDr-Mammo e/ou checkpoint treinado. "
+            "Nenhuma métrica foi calculada; as figuras salvas usam dados sintéticos e pesos aleatórios."
+        )
+        return
 
     # Formatação e Exibição das Tabelas 1 e 2
     table_1_str = format_table_1(last_class_metrics)

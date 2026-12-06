@@ -64,7 +64,7 @@
 Você recebe a palavra do \textbf{Walison Weudes} no Slide 07 e é o responsável pelo \textbf{coração técnico e matemático do trabalho}: explicar de forma clara e didática como o modelo \textbf{GMIC} funciona passo a passo (Rede Global, Seleção Gulosa de Patches, Rede Local MIL, Fusão e Função de Perda), explicar os \textbf{5 métodos de Mapas de Ativação (CAM, Grad-CAM, Grad-CAM++, XGrad-CAM e Layer-CAM)} e revelar \textbf{por que o desacoplamento entre Treino e Teste funciona}, passando a palavra para o \textbf{Marcos Willian} no Slide 14.
 
 % ============================================================================
-\slideheader{SLIDE 07 (Pág. 07/23)}{Divisor Parte 2 — Modelo GMIC e Mapas de Ativação (CAMs)}{Slide divisor de seção com faixa metálica cinza e os 4 eixos da metodologia.}
+\slideheader{SLIDE 07 (Pág. 07/22)}{Divisor Parte 2 — Modelo GMIC e Mapas de Ativação (CAMs)}{Slide divisor de seção com faixa metálica cinza e os 4 eixos da metodologia.}
 
 \begin{falabox}
 ``Obrigado, Walison. Nesta segunda parte da apresentação, vamos detalhar como o modelo funciona por dentro: primeiro, como a arquitetura GMIC consegue inspecionar mamografias de quase 6 megapixels sem perder detalhes finos e sem estourar a memória da placa de vídeo; segundo, como operam os módulos Global, Local e de Fusão e sua função de perda multi-ramo; e terceiro, qual é a diferença matemática entre os cinco métodos de mapas de ativação avaliados no artigo.''
@@ -79,7 +79,7 @@ Você recebe a palavra do \textbf{Walison Weudes} no Slide 07 e é o responsáve
 
 \newpage
 % ============================================================================
-\slideheader{SLIDE 08 (Pág. 08/23)}{5. Visão Geral do Modelo GMIC (Figura 2 do Artigo)}{Tópicos à esquerda + Print real da Figura 2 do artigo original (Modelo GMIC) à direita.}
+\slideheader{SLIDE 08 (Pág. 08/22)}{5. Visão Geral do Modelo GMIC (Figura 2 do Artigo)}{Tópicos à esquerda + Print real da Figura 2 do artigo original (Modelo GMIC) à direita.}
 
 \begin{falabox}
 ``Aqui no Slide 08 vemos à direita a Figura 2 original do artigo, que ilustra a arquitetura GMIC — sigla para Globally-Aware Multiple Instance Classifier, proposta por Shen et al. em 2021. Qual é a intuição biológica do GMIC? Ele imita exatamente o modo como um médico radiologista analisa uma mamografia na vida real, em duas etapas: na primeira etapa, chamada Visão Panorâmica Global, a rede olha para o exame inteiro em baixa resolução de características apenas para encontrar quais regiões da mama parecem suspeitas, gerando o Mapa de Ativação A. Na segunda etapa, chamada Zoom Focal de Alta Resolução, o modelo usa as coordenadas mais quentes desse mapa para recortar $K = 6$ janelas pequenas de $256 \times 256$ pixels diretamente da imagem original de altíssima resolução, analisa os detalhes finos dessas 6 janelas em uma rede local e, no final, funde a visão global com a visão local.''
@@ -93,26 +93,27 @@ Você recebe a palavra do \textbf{Walison Weudes} no Slide 07 e é o responsáve
 
 \newpage
 % ============================================================================
-\slideheader{SLIDE 09 (Pág. 09/23)}{6. Módulo Global (ResNet-22) e Seleção Gulosa de Patches}{Tópicos à esquerda + Print da Figura 2 do artigo à direita.}
+\slideheader{SLIDE 09 (Pág. 09/22)}{6. Módulo Global (ResNet-22) e Seleção Gulosa de Patches}{Tópicos à esquerda + Print da Figura 2 do artigo à direita.}
 
 \begin{falabox}
-``No Slide 09 detalhamos a primeira metade dessa arquitetura: o Módulo Global e o algoritmo de seleção de patches. A mamografia inteira, de tamanho $1 \times 2944 \times 1920$, entra na Rede Global, que é uma ResNet-22 customizada e leve, com fator de redução espacial (stride total) igual a 32. Ela transforma a imagem em um tensor de características $S_g$ com 512 canais e resolução espacial de $92 \times 60$. Sobre esse tensor, aplicamos o Global Average Pooling (GAP) para gerar o vetor global $\mathbf{h}_{\text{global}}$ de 512 posições e a probabilidade global $\hat{y}_{\text{global}}$. Ao mesmo tempo, o método CAM escolhido combina esses 512 canais em um mapa de calor $A^c$ de $92 \times 60$, normalizado entre 0 e 1. Entra então em ação o algoritmo guloso de seleção de ROIs: em $K = 6$ repetições, ele busca a janela de maior soma de energia no mapa $A^c$, converte essa posição de volta para a escala original de $2944 \times 1920$, recorta um patch de $256 \times 256$ pixels e zera aquela região no mapa $A^c$ — técnica chamada supressão de vizinhança — para garantir que os 6 patches recortem regiões distintas sem se sobrepor.''
+``No Slide 09 detalhamos a primeira metade dessa arquitetura: o Módulo Global e o algoritmo de seleção de patches. A mamografia inteira, de tamanho $1 \times 2944 \times 1920$, entra na Rede Global, uma ResNet-22 leve. Na nossa implementação, ela reduz a imagem 32 vezes e gera um tensor de características $S_g$ com 512 canais e resolução de $92 \times 60$. Sobre esse tensor, uma convolução $1 \times 1$ com sigmoide gera o mapa de saliência da classe massa, e a probabilidade global $\hat{y}_{\text{global}}$ é a média dos 2\% de posições mais ativadas desse mapa — o chamado top-t pooling do GMIC. Para a fusão, também guardamos o vetor $\mathbf{h}_{\text{global}}$ de 512 posições, obtido por Global Average Pooling. Para recortar os patches, o método de CAM escolhido para o treino combina os 512 canais em um mapa de calor $A^c$ de $92 \times 60$, normalizado entre 0 e 1. Entra então em ação o algoritmo guloso de seleção de ROIs: em $K = 6$ repetições, ele busca a janela de maior soma de energia no mapa $A^c$, converte essa posição de volta para a escala original de $2944 \times 1920$, recorta um patch de $256 \times 256$ pixels e zera aquela região no mapa $A^c$ — técnica chamada supressão de vizinhança — para garantir que os 6 patches recortem regiões distintas sem se sobrepor.''
 \end{falabox}
 
 \begin{explicabox}
 \begin{itemize}[leftmargin=*, itemsep=4pt]
     \item \textbf{ResNet-22 e Stride Total 32:} ``Stride 32'' significa que a altura e a largura da imagem são divididas por 32 ao longo das camadas convolucionais: $2944 \div 32 = 92$ e $1920 \div 32 = 60$. Por isso o tensor final $S_g$ tem tamanho $512 \times 92 \times 60$ ($512$ canais/filtros de tamanho $92 \times 60$).
     \item \textbf{GAP (\textit{Global Average Pooling}):} Pega cada um dos 512 mapas de tamanho $92 \times 60$ e tira a média simples dos $92 \times 60 = 5.520$ valores, transformando o bloco $512 \times 92 \times 60$ em uma lista (vetor $\mathbf{h}_{\text{global}}$) de 512 números.
+    \item \textbf{Top-t pooling ($t = 2\%$):} Em vez de fazer a média do mapa inteiro, a nota global é a média das $\approx 110$ posições mais quentes (2\% de 5.520). Assim, uma massa pequena não é ``diluída'' pela mama saudável. Isso também faz os gradientes se concentrarem nessas posições, e é por isso que Grad-CAM, XGrad-CAM e os outros geram mapas diferentes do CAM.
     \item \textbf{Algoritmo Guloso (\textit{Greedy Search}) e Supressão de Vizinhança:} ``Guloso'' significa que ele pega sempre o maior pico disponível naquele momento. Por que ele \textbf{zera a vizinhança} depois de recortar o 1º patch? Porque se ele não zerasse o mapa de calor onde acabou de recortar, os 6 patches seriam recortados exatamente no mesmo lugar! Zerando o ponto já escolhido, o 2º patch é forçado a buscar a segunda região mais suspeita da mama, e assim até $K=6$.
 \end{itemize}
 \end{explicabox}
 
 \newpage
 % ============================================================================
-\slideheader{SLIDE 10 (Pág. 10/23)}{7. Módulo Local (ResNet-18 MIL), Fusão e Função de Perda (Eq. 2)}{Tópicos no topo + Print real da Equação 2 do artigo original na base.}
+\slideheader{SLIDE 10 (Pág. 10/22)}{7. Módulo Local (ResNet-18 MIL), Fusão e Função de Perda (Eq. 2)}{Tópicos no topo + Print real da Equação 2 do artigo original na base.}
 
 \begin{falabox}
-``No Slide 10 vemos o que acontece com os 6 patches recortados. Eles passam pelo Módulo Local, que utiliza uma rede ResNet-18 para extrair um vetor de 512 características de cada patch. Como sabemos qual dos 6 patches realmente contém o tumor se não temos anotação por patch? Usamos o conceito de Multiple Instance Learning — MIL — através de uma operação de Max-Pooling instância a instância: pegamos o valor máximo de cada característica entre os 6 patches para formar o vetor $\mathbf{h}_{\text{local}}$ e a predição $\hat{y}_{\text{local}}$. Em seguida, o Módulo de Fusão concatena o vetor global (512) com o vetor local (512), gerando um vetor de 1024 dimensões que passa por uma camada linear de 256 neurônios, ReLU e Dropout para produzir a predição final $\hat{y}_{\text{fusao}}$. Todo esse conjunto é treinado pela Equação 2 do artigo, exibida no print abaixo: a perda total soma a Entropia Cruzada Binária (BCE) dos três ramos — local, global e fusão — mais o termo $\beta \cdot L_{\text{reg}}(A^c)$, que é a regularização L1 sobre o mapa de ativação com peso $\beta = 3{,}26$.''
+``No Slide 10 vemos o que acontece com os 6 patches recortados. Eles passam pelo Módulo Local, que utiliza uma rede ResNet-18 para extrair um vetor de 512 características de cada patch. Como sabemos qual dos 6 patches realmente contém o tumor se não temos anotação por patch? Usamos o conceito de Multiple Instance Learning — MIL. Na nossa implementação, a agregação é um Max-Pooling entre instâncias: pegamos o valor máximo de cada característica entre os 6 patches para formar o vetor $\mathbf{h}_{\text{local}}$ e a predição $\hat{y}_{\text{local}}$. O GMIC original usa um mecanismo de atenção nessa etapa; o máximo é uma simplificação nossa. Em seguida, o Módulo de Fusão concatena o vetor global (512) com o vetor local (512), gerando um vetor de 1024 dimensões que, na nossa versão, passa por uma camada de 256 neurônios, ReLU e Dropout para produzir a predição final $\hat{y}_{\text{fusao}}$. Todo esse conjunto é treinado pela Equação 2 do artigo, exibida no print abaixo: a perda total soma a Entropia Cruzada Binária (BCE) dos três ramos — local, global e fusão — mais o termo $\beta \cdot L_{\text{reg}}(A^c)$, que é a regularização L1 sobre o mapa de saliência global, com peso $\beta = 3{,}26$.''
 \end{falabox}
 
 \begin{explicabox}
@@ -125,10 +126,10 @@ Você recebe a palavra do \textbf{Walison Weudes} no Slide 07 e é o responsáve
 
 \newpage
 % ============================================================================
-\slideheader{SLIDE 11 (Pág. 11/23)}{8. Fundamentos dos Mapas de Ativação (CAM — Figura 1 e Eq. 1)}{Print real da Figura 1 e Equação 1 do artigo à esquerda + Tópicos explicativos à direita.}
+\slideheader{SLIDE 11 (Pág. 11/22)}{8. Fundamentos dos Mapas de Ativação (CAM — Figura 1 e Eq. 1)}{Print real da Figura 1 e Equação 1 do artigo à esquerda + Tópicos explicativos à direita.}
 
 \begin{falabox}
-``Passando agora para a matemática dos mapas de ativação no Slide 11, temos à esquerda a Figura 1 e a Equação 1 extraídas diretamente do artigo. Como mostra a Equação 1, dado um conjunto de $N_l = 512$ mapas convolucionais $A_k$, o mapa de ativação da classe $c$ é obtido pela soma linear de cada canal $A_k$ multiplicado por um peso de importância $\alpha_k$, seguida da função ReLU. A função ReLU zera todos os valores negativos, porque só nos interessam os pixels que aumentam positivamente a chance de haver uma massa. No método CAM clássico de Zhou et al. (2016), ilustrado na Figura 1, os pesos $\alpha_k$ são simplesmente os pesos fixos da última camada totalmente conectada logo após o Global Average Pooling. Qual é a limitação disso? Como o peso $\alpha_k$ é estático e igual para o canal inteiro, o CAM clássico produz uma mancha de calor muito larga e difusa, que ultrapassa as bordas reais da lesão.''
+``Passando agora para a matemática dos mapas de ativação no Slide 11, temos à esquerda a Figura 1 e a Equação 1 extraídas diretamente do artigo. Como mostra a Equação 1, dado um conjunto de $N_l = 512$ mapas convolucionais $A_k$, o mapa de ativação da classe $c$ é obtido pela soma linear de cada canal $A_k$ multiplicado por um peso de importância $\alpha_k$, seguida da função ReLU. A função ReLU zera todos os valores negativos, porque só nos interessam os pixels que aumentam positivamente a chance de haver uma massa. No método CAM clássico de Zhou et al. (2016), ilustrado na Figura 1, os pesos $\alpha_k$ são simplesmente os pesos fixos da camada que gera o escore da classe — no GMIC, a convolução $1 \times 1$ do mapa de saliência. Qual é a limitação disso? O peso $\alpha_k$ é o mesmo para qualquer imagem, e segundo o artigo o CAM tende a gerar regiões maiores que a lesão, o que aumenta os falsos positivos.''
 \end{falabox}
 
 \begin{explicabox}
@@ -144,14 +145,14 @@ Você recebe a palavra do \textbf{Walison Weudes} no Slide 07 e é o responsáve
 
 \newpage
 % ============================================================================
-\slideheader{SLIDE 12 (Pág. 12/23)}{9. Evolução: Grad-CAM, Grad-CAM++, XGrad-CAM e Layer-CAM}{Tópicos das 4 variantes de gradiente à esquerda + Painel visual comparativo dos 5 CAMs à direita.}
+\slideheader{SLIDE 12 (Pág. 12/22)}{9. Evolução: Grad-CAM, Grad-CAM++, XGrad-CAM e Layer-CAM}{Tópicos das 4 variantes de gradiente à esquerda + Painel visual comparativo dos 5 CAMs à direita.}
 
 \begin{falabox}
 ``Para superar a limitação do CAM clássico, o artigo avalia quatro métodos mais modernos baseados no gradiente da saída da classe $Y^c$ em relação ao mapa convolucional $A^k$, que comparamos no Slide 12:
-Primeiro, o Grad-CAM (2017): ele calcula $\alpha_k$ como a média espacial simples dos gradientes ($\partial Y^c / \partial A^k_{i,j}$). Na prática em mamografia, ele foca apenas no miolo mais denso da lesão, gerando caixas menores que o tumor real.
-Segundo, o Grad-CAM++ (2018): ele introduz derivadas parciais de segunda e terceira ordem para ponderar cada pixel do gradiente positivo. Com isso, ele consegue expandir o mapa térmico por toda a extensão geométrica da massa, cobrindo muito bem as bordas.
-Terceiro, o XGrad-CAM (2020): derivado dos axiomas matemáticos de Sensibilidade e Conservação, ele pondera cada gradiente pela ativação normalizada da própria célula ($A^k_{i,j} / \sum A^k$). Isso faz dele um excelente filtro seletivo, que elimina picos falsos no fundo da imagem.
-E quarto, o Layer-CAM (2021): em vez de calcular um peso por canal, ele multiplica ponto a ponto cada pixel da ativação pelo ReLU do seu gradiente. Porém, em mamografias densas, essa multiplicação pixel a pixel amplifica ruídos de textura e explode o número de falsos positivos.''
+Primeiro, o Grad-CAM (2017): ele calcula $\alpha_k$ como a média espacial simples dos gradientes ($\partial Y^c / \partial A^k_{i,j}$). No artigo, ele gerou regiões menores, que em lesões grandes ficam menores do que a massa.
+Segundo, o Grad-CAM++ (2018): ele usa derivadas de ordem superior para ponderar cada posição de gradiente positivo. Na prática, tende a gerar regiões maiores, cobrindo mais da massa.
+Terceiro, o XGrad-CAM (2020): derivado dos axiomas de Sensibilidade e Conservação, ele pondera cada gradiente pela ativação normalizada da própria célula ($A^k_{i,j} / \sum A^k$). No artigo, foi o que gerou menos falsos positivos.
+E quarto, o Layer-CAM (2021): em vez de calcular um peso por canal, ele multiplica ponto a ponto cada pixel da ativação pelo ReLU do seu gradiente. No artigo, teve o maior número de falsos positivos por imagem, 4,19.''
 \end{falabox}
 
 \begin{explicabox}
@@ -159,30 +160,30 @@ E quarto, o Layer-CAM (2021): em vez de calcular um peso por canal, ele multipli
     \item \textbf{O que é o Gradiente ($\partial Y^c / \partial A^k_{i,j}$)?} Mede a ``sensibilidade'': se eu alterar um pouquinho o valor do pixel $(i,j)$ no canal $k$, o quanto a resposta final da rede para ``Massa'' ($Y^c$) sobe?
     \item \textbf{Resumo rápido para gravar a personalidade de cada um dos 5 métodos:}
     \begin{enumerate}
-        \item \textbf{CAM Clássico:} Espalhado demais (borrão grande, gera muitos falsos positivos: $\text{FPPI} = 1{,}55$).
-        \item \textbf{Grad-CAM:} Conservador demais (só acende o miolo central do tumor, caixa fica pequena).
-        \item \textbf{Grad-CAM++:} Expansivo na medida certa no teste (derivadas de 2ª e 3ª ordem preenchem o tumor inteiro!).
-        \item \textbf{XGrad-CAM:} Seletivo e limpo no treino (axiomas matemáticos que focam no centro certo sem pegar ruído de fundo!).
-        \item \textbf{Layer-CAM:} Ruidoso em mamografia (multiplica pixel a pixel e acende qualquer textura branca da mama: $\text{FPPI} = 4{,}19$).
+        \item \textbf{CAM Clássico:} Regiões grandes, muitos falsos positivos ($\text{FPPI} = 1{,}55$ no baseline).
+        \item \textbf{Grad-CAM:} Regiões pequenas (pode ficar menor que lesões grandes).
+        \item \textbf{Grad-CAM++:} Regiões maiores, boas para o teste (cobrem mais da massa).
+        \item \textbf{XGrad-CAM:} Poucos falsos positivos, bom para escolher os patches no treino.
+        \item \textbf{Layer-CAM:} Maior TPR (0,72), mas com $\text{FPPI} = 4{,}19$.
     \end{enumerate}
 \end{itemize}
 \end{explicabox}
 
 \newpage
 % ============================================================================
-\slideheader{SLIDE 13 (Pág. 13/23)}{10. Por que Desacoplar o CAM entre Treino e Teste?}{Tópicos e destaque em vermelho à esquerda + Diagrama do fluxo desacoplado à direita.}
+\slideheader{SLIDE 13 (Pág. 13/22)}{10. Por que Desacoplar o CAM entre Treino e Teste?}{Tópicos e destaque em vermelho à esquerda + Diagrama do fluxo desacoplado à direita.}
 
 \begin{falabox}
 ``Chegamos assim ao Slide 13, que responde à pergunta teórica mais importante do trabalho: por que usar XGrad-CAM no treinamento e Grad-CAM++ no teste dá um resultado tão superior?
 Porque a tarefa do mapa de ativação no TREINO é diferente da tarefa dele no TESTE!
-Durante o TREINAMENTO, o mapa de ativação serve apenas para indicar as coordenadas centrais dos $K = 6$ patches de $256 \times 256$ pixels que serão recortados. Não precisamos que o mapa cubra a borda exata da lesão no treino; precisamos apenas que ele não erre o alvo apontando para tecido saudável. O XGrad-CAM é perfeito para o treino porque seus axiomas de conservação suprimem ruídos do parênquima mamário e cravam os patches em cima da lesão.
-Já na etapa de TESTE, precisamos binarizar o mapa térmico para desenhar uma bounding box que cubra pelo menos 30\% da anotação do médico ($\text{IoU} \ge 0{,}3$). Se usarmos o XGrad-CAM no teste, a caixa fica contida demais no miolo ($\text{TPR} = 0{,}60$). Ao trocarmos o extrator de teste para o Grad-CAM++, suas derivadas de segunda e terceira ordem expandem o mapa de calor até as margens completas da massa, subindo o TPR para $0{,}70$ com $\text{FPPI} = 0{,}88$.
-E como destaca a observação em vermelho abaixo: por que não treinar direto com Grad-CAM++? Porque no início do treinamento os pesos da rede ainda não convergiram; calcular derivadas de 2ª e 3ª ordem sobre pesos instáveis gera mapas caóticos que mandam patches errados para a rede local! Passo agora a palavra para o Marcos apresentar os experimentos e resultados na Parte 3.''
+Durante o TREINAMENTO, o mapa de ativação serve apenas para indicar as coordenadas centrais dos $K = 6$ patches de $256 \times 256$ pixels que serão recortados. Não precisamos que o mapa cubra a borda exata da lesão no treino; precisamos apenas que ele não erre o alvo apontando para tecido saudável. O XGrad-CAM serve bem ao treino porque é o método com menos falsos positivos, então os patches tendem a cair na lesão.
+Já na etapa de TESTE, precisamos binarizar o mapa para desenhar uma bounding box com sobreposição de pelo menos 30\% com a anotação do médico ($\text{IoU} \ge 0{,}3$). Se usarmos o XGrad-CAM também no teste, a região fica pequena e o TPR cai para $0{,}60$. Trocando o mapa de teste para o Grad-CAM++, que gera regiões maiores, o TPR sobe para $0{,}70$ com $\text{FPPI} = 0{,}88$.
+E por que não treinar direto com Grad-CAM++? A Tabela 2 mostra que esse modelo ficou instável: testado com Grad-CAM ou XGrad-CAM, a detecção caiu para 13\%. O artigo não explica a causa; uma hipótese nossa é que mapas com regiões grandes mandam para a rede local patches de tecido saudável rotulados como massa. Passo agora a palavra para o Marcos apresentar a implementação e os resultados na Parte 3.''
 \end{falabox}
 
 \begin{explicabox}
 \begin{itemize}[leftmargin=*, itemsep=4pt]
-    \item \textbf{Dica de Ouro para este Slide:} Este slide é o ponto alto da sua explicação! Se você explicar com clareza essa diferença entre \textbf{Treino = achar o centro dos 6 recortes sem ruído (XGrad-CAM)} vs. \textbf{Teste = cobrir a área inteira do tumor para passar no IoU $\ge 0{,}3$ (Grad-CAM++)}, o professor verá que o grupo compreendeu profundamente a ciência por trás do artigo.
+    \item \textbf{Dica de Ouro para este Slide:} Este slide é o ponto alto da sua explicação! Se você explicar com clareza essa diferença entre \textbf{Treino = escolher os 6 recortes com poucos falsos positivos (XGrad-CAM)} vs. \textbf{Teste = cobrir a área inteira do tumor para passar no IoU $\ge 0{,}3$ (Grad-CAM++)}, o professor verá que o grupo compreendeu profundamente a ciência por trás do artigo.
 \end{itemize}
 \end{explicabox}
 
@@ -192,13 +193,13 @@ E como destaca a observação em vermelho abaixo: por que não treinar direto co
 \begin{tcolorbox}[colback=qabg, colframe=qaborder, boxrule=1pt, arc=4pt, title={\bfseries Preparação para Arguição — Parte 2 (Hermeson)}]
 \begin{enumerate}[leftmargin=*, itemsep=6pt]
     \item \textbf{Professor: ``Para que serve o termo de regularização $\beta \cdot L_{\text{reg}}(A^c)$ na função de perda da Equação 2?''}\\
-    \textbf{Sua Resposta:} ``Ele aplica uma penalidade L1 (soma dos valores absolutos) sobre o mapa de ativação $A^c$, ponderada por $\beta = 3{,}26$. Sem essa penalidade, a rede poderia simplesmente ativar o mapa de calor na mama inteira. A regularização L1 força a esparsidade, obrigando a rede a manter o mapa zerado no fundo saudável e concentrar energia apenas nos pixels estritamente necessários para justificar a presença da massa.''
+    \textbf{Sua Resposta:} ``Ele aplica uma penalidade L1 (soma dos valores absolutos) sobre o mapa de saliência global $A^c$, ponderada por $\beta = 3{,}26$. Sem essa penalidade, a rede poderia simplesmente ativar o mapa de calor na mama inteira. A regularização L1 força a esparsidade, obrigando a rede a manter o mapa zerado no fundo saudável e concentrar energia apenas nos pixels estritamente necessários para justificar a presença da massa.''
 
     \item \textbf{Professor: ``Por que o algoritmo de seleção de patches zera a vizinhança no mapa de ativação a cada iteração?''}\\
     \textbf{Sua Resposta:} ``Porque os pixels vizinhos ao ponto de máxima ativação também possuem valores muito altos. Se não zerarmos a janela no mapa $A^c$ após extrair o primeiro patch (supressão de vizinhança), as 6 iterações gulosas selecionariam 6 janelas praticamente idênticas sobre o mesmo pico, desperdiçando a capacidade da rede local de inspecionar até 6 regiões suspeitas distintas da mama.''
 
     \item \textbf{Professor: ``Qual a diferença fundamental entre o CAM tradicional e os métodos baseados em gradiente (Grad-CAM, Grad-CAM++, XGrad-CAM)?''}\\
-    \textbf{Sua Resposta:} ``O CAM tradicional exige uma arquitetura rígida (Global Average Pooling seguido diretamente de uma única camada Linear) porque usa os pesos estáticos dessa camada Linear como coeficientes $\alpha_k$. Já os métodos baseados em gradiente calculam derivadas parciais do escore da classe em relação às ativações da camada convolucional, capturando a importância específica para cada imagem de entrada.''
+    \textbf{Sua Resposta:} ``O CAM tradicional exige que o escore da classe seja uma combinação linear direta dos canais (no GMIC, a convolução $1 \times 1$ de saliência), porque usa esses pesos fixos como coeficientes $\alpha_k$. Já os métodos baseados em gradiente calculam derivadas parciais do escore da classe em relação às ativações da camada convolucional, capturando a importância específica para cada imagem de entrada.''
 \end{enumerate}
 \end{tcolorbox}
 

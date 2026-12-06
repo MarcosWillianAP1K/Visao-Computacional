@@ -60,9 +60,9 @@ class GreedyPatchExtractor(nn.Module if torch else object):
 
                 sample_coords.append((cy_cam, cx_cam))
 
-                # 2. Mapeamento de proporção do CAM para a resolução da imagem original
-                cy_img = int((cy_cam / max(1, H_cam)) * H_img)
-                cx_img = int((cx_cam / max(1, W_cam)) * W_img)
+                # 2. Mapeamento do centro da célula do CAM para a resolução da imagem original
+                cy_img = int(((cy_cam + 0.5) / max(1, H_cam)) * H_img)
+                cx_img = int(((cx_cam + 0.5) / max(1, W_cam)) * W_img)
 
                 # 3. Delimita limites do recorte com proteção de bordas
                 half = self.patch_size // 2
@@ -103,9 +103,13 @@ class GMIC(nn.Module if torch else object):
     """
     Globally-Aware Multiple Instance Classifier (GMIC).
     Integração dos três ramos:
-    1. Ramo Global (ResNet-22)
-    2. Ramo Local (ResNet-18 com agregação MIL por Max-Pooling)
-    3. Módulo de Fusão Linear Multiescala
+    1. Ramo Global (ResNet-22) com mapa de saliência 1x1 + sigmoide e pooling top-t%,
+       como no GMIC de Shen et al. A predição global depende só das posições mais
+       ativadas, então os gradientes variam no espaço e os métodos Grad-CAM/XGrad-CAM/
+       Grad-CAM++/Layer-CAM deixam de ser equivalentes ao CAM (com GAP + linear seriam).
+    2. Ramo Local (ResNet-18 com agregação MIL por Max-Pooling — simplificação;
+       o GMIC original usa atenção com portão)
+    3. Módulo de Fusão (MLP sobre [h_global; h_local] — simplificação)
     """
     def __init__(
         self,
@@ -116,9 +120,11 @@ class GMIC(nn.Module if torch else object):
         dim_global: int = 512,
         dim_local: int = 512,
         dim_fusion: int = 256,
-        dropout_rate: float = 0.3
+        dropout_rate: float = 0.3,
+        top_t_percent: float = 0.02
     ):
         super().__init__()
+        self.top_t_percent = top_t_percent
         self.global_net = global_backbone if global_backbone is not None else ResNet22Global(in_channels=1, out_features=dim_global)
         self.local_net = local_backbone if local_backbone is not None else ResNet18Local(in_channels=1, out_features=dim_local)
         self.patch_extractor = GreedyPatchExtractor(patch_size=patch_size, num_patches=num_patches)
@@ -126,8 +132,9 @@ class GMIC(nn.Module if torch else object):
         self.dim_global = dim_global
         self.dim_local = dim_local
 
-        # Classificadores lineares independentes para cada ramo
-        self.fc_global = nn.Linear(dim_global, 1)
+        # Ramo global: mapa de saliência da classe massa (convolução 1x1 sobre S_g).
+        # Os pesos desta convolução são os alpha_k do CAM clássico (Eq. 1).
+        self.saliency_conv = nn.Conv2d(dim_global, 1, kernel_size=1)
         self.fc_local = nn.Linear(dim_local, 1)
 
         # Módulo de Fusão
@@ -138,38 +145,40 @@ class GMIC(nn.Module if torch else object):
             nn.Linear(dim_fusion, 1)
         )
 
-        if torch is not None:
-            nn.init.constant_(self.fc_global.weight, 1.0 / dim_global)
-            nn.init.zeros_(self.fc_global.bias)
+    def global_score(self, feat_map):
+        """
+        Predição global a partir de S_g: saliência sigmoide + média das top-t% posições.
+        Retorna (y_global [B], saliency [B, 1, Hg, Wg]).
+        Também é usada pelo CAMManager para derivar o escore em relação a S_g.
+        """
+        saliency = torch.sigmoid(self.saliency_conv(feat_map.float()))
+        flat = saliency.flatten(1)  # [B, Hg*Wg]
+        k = max(1, int(round(flat.shape[1] * self.top_t_percent)))
+        y_global = torch.topk(flat, k, dim=1).values.mean(dim=1)
+        return y_global, saliency
 
     def forward(self, x, cam_generator=None):
         """
         x: [Batch, 1, H, W]
-        cam_generator: Função ou objeto gerador de CAM desacoplado
+        cam_generator: CAMManager do método escolhido (só decide onde recortar os patches)
         """
         # ==========================================
         # 1. Ramo Global
         # ==========================================
         feat_map, h_global = self.global_net(x) # feat_map: [B, 512, Hg, Wg], h_global: [B, 512]
-        logits_global = self.fc_global(h_global) # [B, 1]
-        y_global = torch.sigmoid(logits_global).squeeze(-1) # [B]
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            y_global, saliency = self.global_score(feat_map)
+        eps = 1e-6
+        logits_global = torch.logit(y_global.clamp(eps, 1.0 - eps))
 
         # ==========================================
-        # 2. Geração do Mapa de Ativação (CAM)
+        # 2. Mapa de Ativação usado na seleção dos patches
         # ==========================================
         if cam_generator is not None:
-            # Invoca o método de CAM desacoplado (XGradCAM, GradCAM++, etc.)
             cam_map = cam_generator(x, feat_map)
         else:
-            # CAM clássico nativo via projeção linear dos pesos de fc_global
-            # w: [1, 512], feat_map: [B, 512, Hg, Wg]
-            w = self.fc_global.weight # [1, dim_global]
-            cam_map = F.relu(torch.einsum('kc, bchw -> bkhw', w, feat_map)) # [B, 1, Hg, Wg]
-            
-            # Normalização min-max por amostra
-            max_vals = torch.amax(cam_map, dim=[-2, -1], keepdim=True)
-            min_vals = torch.amin(cam_map, dim=[-2, -1], keepdim=True)
-            cam_map = (cam_map - min_vals) / (max_vals - min_vals + 1e-8)
+            # Sem gerador: usa o próprio mapa de saliência (comportamento do GMIC original)
+            cam_map = saliency.detach()
 
         # ==========================================
         # 3. Ramo Local
@@ -197,7 +206,8 @@ class GMIC(nn.Module if torch else object):
             'y_global': y_global,
             'y_local': y_local,
             'y_fusion': y_fusion,
-            'logits_global': logits_global.squeeze(-1),
+            'logits_global': logits_global,
+            'saliency_map': saliency,
             'logits_local': logits_local.squeeze(-1),
             'logits_fusion': logits_fusion.squeeze(-1),
             'cam_map': cam_map,

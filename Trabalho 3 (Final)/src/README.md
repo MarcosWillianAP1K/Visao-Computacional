@@ -122,7 +122,35 @@ python test.py \
     --output_dir results
 ```
 
-Os resultados formatados são impressos no terminal e exportados para `results/relatorio_avaliacao_tabelas.txt`.
+Os resultados formatados são impressos no terminal e exportados para `results/relatorio_avaliacao_tabelas.txt`. Cada execução de `test.py` preenche só a linha do CAM usado no treino daquele checkpoint; para a matriz 3×5 completa, treine um checkpoint por CAM (`cam`, `gradcam++`, `xgradcam`) e rode o teste em cada um.
+
+Sobre o limiar: a métrica TPR@FPPI faz varredura de τ ∈ {0,1; …; 0,9} (`config.eval.cam_thresholds`) e reporta o τ de maior TPR, como no artigo original. Isso é otimista, porque τ é escolhido no próprio conjunto de teste. `--cam_thresh` só afeta as figuras salvas.
+
+`results/valores_artigo_original.txt` guarda os números publicados por Sampaio & Cordeiro, apenas como referência. **Não são resultados deste código.**
+
+---
+
+## 5.1 Modo de verificação estrutural (sem a base de 20 GB)
+
+Se `data/vindr-mammo/train_metadata.csv` não existir, os scripts usam 10 mamografias sintéticas (fantomas) só para confirmar que o pipeline roda:
+- `train.py` executa **1 passo** de forward + backward e encerra, sem métricas e sem checkpoint;
+- `test.py` processa 2 imagens por método de CAM, salva figuras e **não gera tabela**.
+
+Nenhum número produzido nesse modo deve ser apresentado como resultado.
+
+## 5.2 Desvios em relação ao artigo original
+
+| Item | Artigo (Sampaio & Cordeiro) | Esta implementação |
+|---|---|---|
+| Pesos iniciais | GMIC pré-treinado na NYU Breast Cancer Screening | Treino do zero (sem pesos pré-treinados) |
+| Código base | Repositório oficial do GMIC | Reimplementação própria em PyTorch |
+| Batch 6 | Batch físico 6 | Batch físico 2 × 3 passos de acumulação (BatchNorm vê só 2 imagens) |
+| Precisão | FP32 | AMP (FP16 nas convoluções) |
+| Otimizador | Valores originais do GMIC | AdamW, lr 1e-4, weight decay 1e-5, 50 épocas |
+| Agregação local | Atenção com portão (GMIC) | Max-pooling entre os 6 patches |
+| Fusão | FC + sigmoide | MLP 1024→256→1 com dropout |
+| Ramo global | Saliência 1×1 + pooling top-t% | Igual (t = 2%); h_global por GAP para a fusão |
+| Layer-CAM | Combina várias camadas | Só a última camada (layer4) |
 
 ---
 

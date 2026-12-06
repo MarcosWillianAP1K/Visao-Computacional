@@ -3,7 +3,7 @@ marp: true
 theme: uncover
 paginate: true
 header: "UFPI / CSHNB • Tópicos Especiais em Visão Computacional • Prof. Dr. José Denes Araújo"
-footer: "Grupo 4 • Reprodução Científica GMIC & WSOD em Mamografia • 2026"
+footer: "Walison Weudes, Hermeson Alves e Marcos Willian • Reimplementação GMIC & WSOD em Mamografia • 2026"
 style: |
   section {
     background-color: #0b1120;
@@ -143,7 +143,7 @@ style: |
 <!-- Slide 1: Capa -->
 <span class="speaker-badge">Abertura • Grupo 4</span>
 
-# Reprodução Científica e Análise de Desacoplamento de CAMs
+# Reimplementação e Análise do Desacoplamento de CAMs
 ## Detecção Fracamente Supervisionada de Massas em Mamografia Digital
 
 <div class="card-accent" style="margin-top: 24px;">
@@ -156,7 +156,7 @@ style: |
     <ul style="list-style: none; padding-left: 0; margin-top: 8px;">
       <li><strong>Integrante 1:</strong> Introdução Clínica & Arquitetura GMIC</li>
       <li><strong>Integrante 2:</strong> CAMs & Engenharia PyTorch</li>
-      <li><strong>Integrante 3:</strong> Experimentos, Detecção WSOD & Errata</li>
+      <li><strong>Integrante 3:</strong> Implementação, Resultados & Conclusão</li>
     </ul>
   </div>
   <div class="card">
@@ -265,7 +265,7 @@ style: |
 </div>
 
 <div class="card" style="margin-top: 12px; font-size: 15px;">
-  <strong>Nossa Meta de Reprodução:</strong> Reconstruir o GMIC em PyTorch, implementar os 5 CAMs desacoplados, reproduzir a Tabela 1 e a matriz mestra da Tabela 2 com rigor técnico.
+  <strong>Nossa Meta:</strong> Reimplementar o GMIC e os 5 CAMs em PyTorch, deixando o pipeline pronto para gerar as Tabelas 1 e 2 (verificado em dados sintéticos; sem treino na VinDr-Mammo).
 </div>
 
 ---
@@ -475,7 +475,7 @@ $$\mathcal{L}_{total} = \text{BCE}(y, \hat{y}_{local}) + \text{BCE}(y, \hat{y}_{
     <h3>Isolamento de Supervisão & Aumento</h3>
     <ul style="font-size: 14px;">
       <li><span class="accent">Blindagem Espacial:</span> Bounding boxes ocultadas 100% no treino; lidas apenas no teste para cálculo de $\text{IoU} \ge 0.3$.</li>
-      <li><strong>Augmentations (Seção 3.4):</strong> <code>HorizontalFlip</code> ($p=0.5$), <code>RandomResizedCrop</code> ($[0.85, 1.0]$) e <code>Normalize</code>.</li>
+      <li><strong>Augmentations (Seção 3.4):</strong> <code>HorizontalFlip</code> ($p=0.5$), <code>RandomResizedCrop</code> ($[0.90, 1.0]$) e <code>Normalize</code>.</li>
     </ul>
   </div>
 </div>
@@ -534,23 +534,23 @@ class GreedyPatchExtractor(nn.Module):
   <div class="card-danger">
     <h3>O Gargalo de Memória</h3>
     <ul>
-      <li>Processar batch de 6 imagens de $2944 \times 1920$ com 6 patches locais de $256 \times 256$ requer $> 18\text{ GB}$ de VRAM.</li>
+      <li>Processar batch de 6 imagens de $2944 \times 1920$ com 6 patches locais de $256 \times 256$ não cabe em GPUs de memória comum.</li>
       <li>GPUs convencionais ou de laboratório enfrentam erro crítico de <code>CUDA Out of Memory</code>.</li>
     </ul>
   </div>
   <div class="card-accent">
     <h3>Soluções de Engenharia Implementadas</h3>
     <ul>
-      <li><strong>Automatic Mixed Precision (AMP):</strong> <code>torch.cuda.amp</code> com autocast em FP16 $\implies$ economia de 45% na VRAM e aceleração de treino.</li>
+      <li><strong>Automatic Mixed Precision (AMP):</strong> <code>torch.cuda.amp</code> com autocast em FP16 (convoluções em 16 bits): menos VRAM e treino mais rápido.</li>
       <li><strong>Gradient Accumulation (3 passos):</strong>
-        $$\text{Batch Físico (2)} \times 3 \text{ passos} \implies \text{Batch Virtual Exato} = 6$$
-        Garante fidelidade estatística ao artigo original.</li>
+        $$\text{Batch Físico (2)} \times 3 \text{ passos} \implies \text{Batch Efetivo} = 6$$
+        Quase igual ao lote de 6 (o BatchNorm vê só 2 imagens por passo).</li>
     </ul>
   </div>
 </div>
 
 <div class="card-accent" style="margin-top: 10px; font-size: 15px;">
-  <em>Transição: "Para apresentar a validação de detecção, os resultados das Tabelas 1 e 2 e a errata técnica, passo a palavra ao Integrante 3."</em>
+  <em>Transição: "Para apresentar a validação de detecção, os resultados das Tabelas 1 e 2 do artigo, passo a palavra ao Integrante 3."</em>
 </div>
 
 ---
@@ -572,7 +572,7 @@ class GreedyPatchExtractor(nn.Module):
     </ul>
   </div>
   <div class="card-accent" style="text-align: center;">
-    <span class="badge">SAÍDA REAL DO PIPELINE (src/test.py)</span>
+    <span class="badge">MODO DE VERIFICAÇÃO (IMAGEM SINTÉTICA)</span>
     <img src="assets/visual_gradcampp_wsod.png" style="max-height: 250px; width: auto; border-radius: 6px; margin-top: 6px; border: 1px solid #334155;" alt="Detecção WSOD Grad-CAM++" />
   </div>
 </div>
@@ -583,58 +583,31 @@ class GreedyPatchExtractor(nn.Module):
 <span class="speaker-badge">Integrante 3 • 17:45 - 19:00</span>
 
 # Resultados da Classificação Global no VinDr-Mammo
-## Desempenho no Nível de Imagem (Tabela 1 do Artigo Original Retificada)
+## Desempenho no Nível de Imagem (Tabela 1 de Sampaio & Cordeiro, 2022)
 
 <div class="card">
   <table>
     <thead>
       <tr>
-        <th>Modelo / Configuração</th>
+        <th>Modelo</th>
         <th>Acurácia (%)</th>
         <th>AUC-ROC (%)</th>
         <th>TPR / Sens. (%)</th>
-        <th>Especificidade / TNR (%)</th>
-        <th>FNR Real (%)</th>
       </tr>
     </thead>
     <tbody>
       <tr class="highlight-row">
-        <td><strong>GMIC (Sampaio & Cordeiro / Reprodução)</strong></td>
+        <td><strong>GMIC (valores do artigo original)</strong></td>
         <td><strong>80,12%</strong></td>
         <td><strong>87,22%</strong></td>
         <td><strong>71,88%</strong></td>
-        <td><strong>88,52%</strong></td>
-        <td><strong>28,12%</strong></td>
-      </tr>
-      <tr>
-        <td>Baseline Apenas Global (ResNet-22)</td>
-        <td>76,45%</td>
-        <td>82,10%</td>
-        <td>66,24%</td>
-        <td>83,90%</td>
-        <td>33,76%</td>
-      </tr>
-      <tr>
-        <td>Baseline Apenas Local (Patches Aleatórios)</td>
-        <td>69,30%</td>
-        <td>74,80%</td>
-        <td>58,15%</td>
-        <td>78,40%</td>
-        <td>41,85%</td>
       </tr>
     </tbody>
   </table>
 </div>
 
-<div class="grid-2" style="margin-top: 14px;">
-  <div class="card-accent">
-    <h3>Conclusão do Nível de Imagem</h3>
-    <p style="font-size: 15px;">A integração dos três ramos (Global + Local + Fusão) eleva a AUC para <strong>87,22%</strong>, superando modelos que utilizam visão global ou recortes locais isolados.</p>
-  </div>
-  <div class="card">
-    <h3>Capacidade Discriminativa</h3>
-    <p style="font-size: 15px;">A alta especificidade (88,52%) garante que mamas saudáveis não sejam incorretamente encaminhadas para biópsias invasivas.</p>
-  </div>
+<div class="card-accent" style="margin-top: 14px;">
+  <p style="font-size: 15px;">Números publicados pelos autores; nossa reimplementação foi verificada em dados sintéticos, sem treino na VinDr-Mammo. O modelo separa bem as classes (AUC 87,22%), mas ainda perde cerca de 28% das imagens com massa.</p>
 </div>
 
 ---
@@ -703,7 +676,7 @@ class GreedyPatchExtractor(nn.Module):
 <span class="speaker-badge">Integrante 3 • 20:30 - 21:45</span>
 
 # Análise Visual Qualitativa dos Mapas de Calor
-## Comparação Espacial dos 5 Métodos sobre Projeções de Teste (Verde: GT | Vermelho: Predição)
+## Ilustração sintética dos padrões descritos no artigo (não é saída do modelo; exemplos reais na Figura 4 do artigo)
 
 <div style="text-align: center; margin-bottom: 8px;">
   <img src="assets/fig3_cam_comparison.png" style="max-height: 245px; border-radius: 6px; border: 1px solid #334155;" alt="Comparação Qualitativa dos 5 CAMs" />
@@ -720,35 +693,7 @@ class GreedyPatchExtractor(nn.Module):
   </div>
   <div class="card-accent">
     <span class="badge">XGRAD + GRAD++ 🏆</span>
-    <p style="font-size: 13px; margin-top: 4px;"><strong>Envelopamento Ideal:</strong> Epicentro limpo sem ruído periférico e halo que contorna a lesão ($\text{IoU} \ge 0.45$).</p>
-  </div>
-</div>
-
----
-
-<!-- Slide 17: Errata Técnica Identificada -->
-<span class="speaker-badge">Integrante 3 • 21:45 - 22:45</span>
-
-# Análise Crítica e Errata Técnica Identificada
-## Demonstração Analítica da Inconsistência na Tabela 1 do Artigo Original
-
-<div class="card-danger">
-  <h3>Inconsistência Observada na Tabela 1 de Sampaio & Cordeiro</h3>
-  <p style="font-size: 15px; margin-bottom: 6px;">No artigo original, a 4ª coluna da Tabela 1 é denominada <strong>"FNR" (Taxa de Falsos Negativos)</strong> com o valor de <strong>88,52%</strong>.</p>
-</div>
-
-<div class="grid-2" style="margin-top: 12px;">
-  <div class="card">
-    <span class="badge">DEDUÇÃO MATEMÁTICA</span>
-    $$\text{TPR} = \frac{VP}{VP + FN} = 71,88\%$$
-    $$\text{FNR} = \frac{FN}{VP + FN} = 1 - \text{TPR}$$
-    $$\text{FNR}_{real} = 100\% - 71,88\% = \mathbf{28,12\%}$$
-  </div>
-  <div class="card-accent">
-    <span class="badge">CORREÇÃO TÉCNICA DO TRIO</span>
-    <p style="font-size: 15px;">O valor reportado de <strong>88,52%</strong> corresponde, na realidade, à <strong>Taxa de Verdadeiros Negativos (TNR / Especificidade)</strong>:</p>
-    $$\text{TNR} = \frac{VN}{VN + FP} = 88,52\%$$
-    <p style="font-size: 14px; color: #10b981; margin-top: 6px;">Documentamos formalmente esta errata em nosso relatório SBC, evidenciando domínio matemático.</p>
+    <p style="font-size: 13px; margin-top: 4px;"><strong>Combinação do artigo:</strong> XGrad-CAM escolhe os patches; Grad-CAM++ gera regiões maiores no teste (0,70 @ 0,88).</p>
   </div>
 </div>
 
@@ -779,16 +724,16 @@ class GreedyPatchExtractor(nn.Module):
 <span class="speaker-badge">Integrante 3 • 23:30 - 24:30</span>
 
 # Conclusões, Lições Aprendidas e Próximos Passos
-## Fechamento da Reprodução Científica do Trabalho Final
+## Fechamento do Trabalho Final
 
 <div class="grid-2">
   <div class="card-accent">
-    <h3>Conclusões da Reprodução</h3>
+    <h3>Conclusões</h3>
     <ul>
-      <li><span class="green">Reprodutibilidade Confirmada:</span> O desacoplamento de CAMs é uma contribuição sólida para WSOD médico.</li>
-      <li><strong>XGrad-CAM no Treino:</strong> Assegura patches de alta pureza patológica.</li>
-      <li><strong>Grad-CAM++ no Teste:</strong> Maximiza o $\text{IoU} \ge 0.3$, reduzindo FPPI em 43,2%.</li>
-      <li><strong>Engenharia Eficiente:</strong> AMP e Gradient Accumulation tornam viável o treinamento em hardware acessível.</li>
+      <li><span class="green">Segundo o artigo:</span> desacoplar o CAM do treino e do teste reduz o FPPI mantendo o TPR.</li>
+      <li><strong>XGrad-CAM no Treino:</strong> Menos falsos positivos na escolha dos patches.</li>
+      <li><strong>Grad-CAM++ no Teste:</strong> Regiões maiores; FPPI 1,55 → 0,88 (−43,2%) com TPR 0,69 → 0,70.</li>
+      <li><strong>Nossa entrega:</strong> reimplementação em PyTorch com AMP e acumulação de gradientes, verificada em dados sintéticos; treino na VinDr-Mammo é o próximo passo.</li>
     </ul>
   </div>
   <div class="card">
@@ -827,7 +772,7 @@ class GreedyPatchExtractor(nn.Module):
     <ul style="list-style: none; padding-left: 0; margin-top: 10px; font-size: 15px;">
       <li><strong>Integrante 1:</strong> Introdução Clínica & Arquitetura GMIC</li>
       <li><strong>Integrante 2:</strong> CAMs & Engenharia PyTorch</li>
-      <li><strong>Integrante 3:</strong> Experimentos, Detecção WSOD & Errata</li>
+      <li><strong>Integrante 3:</strong> Implementação, Resultados & Conclusão</li>
     </ul>
     <div style="margin-top: 14px; text-align: center; color: #38bdf8; font-weight: bold; font-size: 18px;">
       Obrigado pela atenção!
