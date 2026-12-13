@@ -164,7 +164,7 @@ def main():
     cfg = DEFAULT_CONFIG
     model = GMIC(top_t_percent=cfg.model.top_t_percent).to(device)
 
-    # Carrega pesos se checkpoint existir (falha de carga é erro, não cai em pesos aleatórios)
+    # Carrega os pesos do checkpoint, se existir
     has_real_checkpoint = os.path.exists(args.checkpoint)
     train_cam = None
     if has_real_checkpoint:
@@ -218,7 +218,7 @@ def main():
         last_class_metrics['name'] = f"{row_name} (reprodução)"
     else:
         # Sem base real ou sem checkpoint: só confirma que o pipeline roda de ponta a ponta.
-        # Nenhuma tabela é produzida, para não confundir verificação com resultado.
+        # Nesse modo não gera tabela.
         if len(test_loader) > 0:
             logger.info("Executando verificação de integridade end-to-end do pipeline PyTorch GMIC + CAMs...")
             for m in methods_to_test:

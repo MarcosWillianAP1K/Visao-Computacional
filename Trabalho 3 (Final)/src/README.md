@@ -1,162 +1,96 @@
-# Base de Código Modular PyTorch — GMIC & WSOD em Mamografia
+# GMIC + CAMs para detecção de massas em mamografia (WSOD)
 
-> **Disciplina**: Tópicos Especiais em Visão Computacional (UFPI / CSHNB)  
-> **Docente**: Prof. Dr. José Denes Lima Araújo  
-> **Equipe**: Grupo 4  
-> **Artigo Reproduzido**: *"A Study on Class Activation Map Methods to Detect Masses in Mammography Images using Weakly Supervised Learning"* (Sampaio & Cordeiro — UFRPE, SBC 2022)
+Trabalho final de Tópicos Especiais em Visão Computacional (UFPI / CSHNB), Prof. Dr. José Denes Lima Araújo.
 
----
+Grupo 4: Walison Weudes, Hermeson Alves e Marcos Willian.
 
-## 1. Visão Geral da Arquitetura de Software
+Reimplementação em PyTorch do artigo *"A Study on Class Activation Map Methods to Detect Masses in Mammography Images using Weakly Supervised Learning"* (Sampaio & Cordeiro, SBC 2022). O modelo é o GMIC (Globally-Aware Multiple Instance Classifier), e o mapa usado para escolher os patches no treino pode ser diferente do mapa usado para localizar as massas no teste. Os métodos de CAM implementados são CAM, Grad-CAM, Grad-CAM++, XGrad-CAM e Layer-CAM.
 
-Esta base de código implementa de forma desacoplada, modular e orientada a objetos o modelo **GMIC (Globally-Aware Multiple Instance Classifier)** e o ecossistema de **5 geradores de Mapas de Ativação de Classe (CAM)**, permitindo investigar o desacoplamento de saliência entre treinamento e teste para detecção fracamente supervisionada de objetos (WSOD).
+## Estrutura
 
 ```
-Trabalho 3 (Final)/src/
-├── config.py                 # Hiperparâmetros, resoluções, batch size e beta=3.26
-├── requirements.txt          # Dependências do projeto com versões fixadas
-├── utils.py                  # Reprodutibilidade (seed), logging e visualização de calor
-├── datasets/
-│   ├── __init__.py
-│   └── vindr_mammo.py        # Leitor DICOM/PNG, Albumentations e parsing de bboxes
-├── models/
-│   ├── __init__.py
-│   ├── backbones.py          # ResNet-22 global e ResNet-18 local
-│   ├── gmic.py               # Arquitetura GMIC completa (Global, Patches, Local, Fusão)
-│   └── losses.py             # Multi-branch BCE + Regularização de esparsidade L1 (beta=3.26)
-├── cams/
-│   ├── __init__.py
-│   └── cam_manager.py        # Interface desacoplada para CAM, GradCAM, ++, XGrad e LayerCAM
-├── evaluation/
-│   ├── __init__.py
-│   └── metrics.py            # Acurácia, AUC-ROC, TPR, TNR, IoU >= 0.3 e FPPI
-├── train.py                  # Script CLI de treinamento com AMP (FP16) e Acumulação
-├── test.py                   # Script CLI de inferência, avaliação e geração de Tabelas 1 e 2
-└── README.md                 # Este guia técnico de execução
+src/
+├── config.py               # hiperparâmetros (resolução, batch, beta = 3.26, limiares)
+├── utils.py                # seed, logging, checkpoints e figuras
+├── datasets/vindr_mammo.py # leitura DICOM/PNG, augmentations e caixas
+├── models/backbones.py     # ResNet-22 (global) e ResNet-18 (local)
+├── models/gmic.py          # GMIC: ramo global, recorte de patches, ramo local e fusão
+├── models/losses.py        # BCE dos três ramos + regularização L1 (beta)
+├── cams/cam_manager.py     # os 5 métodos de CAM
+├── evaluation/metrics.py   # acurácia, AUC, TPR, TNR, IoU e FPPI
+├── train.py
+└── test.py
 ```
 
----
+## Instalação
 
-## 2. Instalação e Requisitos de Ambiente
-
-Recomenda-se a utilização de um ambiente virtual Python (Conda ou `venv`):
+Python 3.10 ou mais novo.
 
 ```bash
-# 1. Criação do ambiente virtual
-python -m venv venv_gmic
-source venv_gmic/bin/activate   # No Linux/Mac
-# ou: .\venv_gmic\Scripts\activate  # No Windows
-
-# 2. Instalação das dependências
-pip install --upgrade pip
+python -m venv venv
+source venv/bin/activate        # Windows: .\venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
----
+## Dados (VinDr-Mammo)
 
-## 3. Estruturação do Dataset VinDr-Mammo
-
-Os dados devem ser organizados na pasta `data/vindr-mammo/` (ou caminho especificado em `config.py`):
+Por padrão os dados ficam em `data/vindr-mammo/` (dá para mudar em `config.py`):
 
 ```
 data/vindr-mammo/
-├── images/
-│   ├── {image_id}.png (ou .dicom)
-│   └── ...
-├── train_metadata.csv       # 1.978 imagens (989 Normais, 989 Massas)
-└── test_metadata.csv        # 474 imagens (237 Normais, 237 Massas com boxes)
+├── images/{image_id}.png   (ou .dicom)
+├── train_metadata.csv      # 1.978 imagens (989 normais, 989 com massa)
+└── test_metadata.csv       # 474 imagens (237 normais, 237 com massa)
 ```
 
-O arquivo `test_metadata.csv` contém as seguintes colunas obrigatórias:
-- `image_id`: Identificador único do exame mamográfico.
-- `label`: `0` (Normal) ou `1` (Massa).
-- `boxes`: Lista de coordenadas no formato `[[xmin, ymin, xmax, ymax], ...]`.
+Colunas do CSV: `image_id`, `label` (0 = normal, 1 = massa) e `boxes` (`[[xmin, ymin, xmax, ymax], ...]`).
 
-> **Isolamento de Supervisão (WSOD)**: As coordenadas espaciais são ignoradas e ocultadas durante todo o treinamento, sendo carregadas unicamente na rotina de inferência (`test.py`) para cálculo do $\text{IoU} \ge 0.3$.
+As caixas só são lidas no `test.py`, para calcular o IoU. No treino o modelo vê apenas o rótulo da imagem.
 
----
+## Treino
 
-## 4. Instruções de Treinamento (`train.py`)
-
-O script `train.py` conta com suporte nativo a **Automatic Mixed Precision (AMP FP16)** e **Acumulação de Gradientes** para viabilizar o processamento de imagens de altíssima resolução sem erro de memória (`CUDA Out of Memory`):
-
-### Exemplo de Treino com Modelo Campeão (XGrad-CAM no Treino):
 ```bash
-python train.py \
-    --train_cam xgradcam \
-    --epochs 50 \
-    --batch_size 2 \
-    --accum_steps 3 \
-    --lr 0.0001 \
-    --beta 3.26 \
-    --amp \
-    --save_dir checkpoints
+python train.py --train_cam xgradcam --epochs 50 --batch_size 2 --accum_steps 3 \
+    --lr 0.0001 --beta 3.26 --amp --save_dir checkpoints
 ```
 
-*Nota*: `batch_size = 2` com `accum_steps = 3` resulta em um **batch virtual exato de 6 imagens**, equivalente à configuração canônica de Shen et al. e Sampaio & Cordeiro.
+`--train_cam` aceita `cam`, `gradcam`, `gradcam++`, `xgradcam` e `layercam`. Batch 2 com 3 passos de acumulação dá um batch efetivo de 6, como no artigo. O `--amp` usa precisão mista para caber na memória da GPU.
 
----
+## Teste
 
-## 5. Instruções de Teste e Inferência (`test.py`)
+Um método de CAM no teste:
 
-O script `test.py` avalia a classificação global (Tabela 1) e executa a varredura de detecção espacial de massas (Tabela 2):
-
-### A. Avaliar Combinação Campeã Desacoplada:
-Treinada com XGrad-CAM e avaliada no teste com Grad-CAM++:
 ```bash
-python test.py \
-    --checkpoint checkpoints/best_model.pth \
-    --test_cam gradcam++ \
-    --iou_thresh 0.3 \
-    --cam_thresh 0.3 \
-    --save_heatmaps \
-    --output_dir results
+python test.py --checkpoint checkpoints/best_model.pth --test_cam gradcam++ \
+    --iou_thresh 0.3 --cam_thresh 0.3 --save_heatmaps --output_dir results
 ```
 
-### B. Avaliar Toda a Matriz Desacoplada (5 CAMs):
-Executa os 5 geradores de CAM e reproduz a matriz completa da Tabela 2:
+Todos os métodos de uma vez (`--test_cam all`):
+
 ```bash
-python test.py \
-    --checkpoint checkpoints/best_model.pth \
-    --test_cam all \
-    --output_dir results
+python test.py --checkpoint checkpoints/best_model.pth --test_cam all --output_dir results
 ```
 
-Os resultados formatados são impressos no terminal e exportados para `results/relatorio_avaliacao_tabelas.txt`. Cada execução de `test.py` preenche só a linha do CAM usado no treino daquele checkpoint; para a matriz 3×5 completa, treine um checkpoint por CAM (`cam`, `gradcam++`, `xgradcam`) e rode o teste em cada um.
+O resultado sai no terminal e em `results/relatorio_avaliacao_tabelas.txt`. Cada checkpoint preenche só a linha da Tabela 2 correspondente ao CAM usado no treino. Para a tabela completa, treine um checkpoint por CAM (`cam`, `gradcam++`, `xgradcam`) e teste cada um.
 
-Sobre o limiar: a métrica TPR@FPPI faz varredura de τ ∈ {0,1; …; 0,9} (`config.eval.cam_thresholds`) e reporta o τ de maior TPR, como no artigo original. Isso é otimista, porque τ é escolhido no próprio conjunto de teste. `--cam_thresh` só afeta as figuras salvas.
+O TPR@FPPI testa os limiares τ de 0,1 a 0,9 (`config.eval.cam_thresholds`) e reporta o de maior TPR, como no artigo. Como τ é escolhido no próprio conjunto de teste, o valor fica otimista. O `--cam_thresh` só muda as figuras salvas.
 
-`results/valores_artigo_original.txt` guarda os números publicados por Sampaio & Cordeiro, apenas como referência. **Não são resultados deste código.**
+`results/valores_artigo_original.txt` tem os números publicados no artigo, só para comparação. Não foram gerados por este código.
 
----
+## Rodando sem a base
 
-## 5.1 Modo de verificação estrutural (sem a base de 20 GB)
+Se `data/vindr-mammo/train_metadata.csv` não existir, os scripts usam 10 imagens sintéticas só para checar se o código roda: o `train.py` faz um passo de treino e para, e o `test.py` processa 2 imagens por CAM e salva as figuras, sem gerar tabela. Esses números não valem como resultado.
 
-Se `data/vindr-mammo/train_metadata.csv` não existir, os scripts usam 10 mamografias sintéticas (fantomas) só para confirmar que o pipeline roda:
-- `train.py` executa **1 passo** de forward + backward e encerra, sem métricas e sem checkpoint;
-- `test.py` processa 2 imagens por método de CAM, salva figuras e **não gera tabela**.
+## Diferenças em relação ao artigo
 
-Nenhum número produzido nesse modo deve ser apresentado como resultado.
-
-## 5.2 Desvios em relação ao artigo original
-
-| Item | Artigo (Sampaio & Cordeiro) | Esta implementação |
+| Item | Artigo | Aqui |
 |---|---|---|
-| Pesos iniciais | GMIC pré-treinado na NYU Breast Cancer Screening | Treino do zero (sem pesos pré-treinados) |
-| Código base | Repositório oficial do GMIC | Reimplementação própria em PyTorch |
-| Batch 6 | Batch físico 6 | Batch físico 2 × 3 passos de acumulação (BatchNorm vê só 2 imagens) |
-| Precisão | FP32 | AMP (FP16 nas convoluções) |
-| Otimizador | Valores originais do GMIC | AdamW, lr 1e-4, weight decay 1e-5, 50 épocas |
-| Agregação local | Atenção com portão (GMIC) | Max-pooling entre os 6 patches |
+| Pesos iniciais | GMIC pré-treinado (NYU) | treino do zero |
+| Código | repositório oficial do GMIC | reimplementação própria |
+| Batch 6 | batch físico 6 | 2 × 3 passos de acumulação (o BatchNorm vê 2 imagens) |
+| Precisão | FP32 | AMP (FP16) |
+| Otimizador | configuração do GMIC | AdamW, lr 1e-4, weight decay 1e-5, 50 épocas |
+| Agregação local | atenção com portão | max-pooling entre os 6 patches |
 | Fusão | FC + sigmoide | MLP 1024→256→1 com dropout |
-| Ramo global | Saliência 1×1 + pooling top-t% | Igual (t = 2%); h_global por GAP para a fusão |
-| Layer-CAM | Combina várias camadas | Só a última camada (layer4) |
-
----
-
-## 6. Verificação de Sintaxe e Testes Estruturais
-
-Para certificar que todos os módulos estão íntegros e sem erros de sintaxe:
-```bash
-python -m py_compile config.py utils.py datasets/*.py models/*.py cams/*.py evaluation/*.py train.py test.py
-```
+| Ramo global | saliência 1×1 + top-t% | igual (t = 2%) |
+| Layer-CAM | várias camadas | só a layer4 |

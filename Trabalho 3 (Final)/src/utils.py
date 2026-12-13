@@ -18,7 +18,7 @@ except ImportError:
 
 def seed_everything(seed: int = 42) -> None:
     """
-    Fixa todas as sementes pseudo-aleatórias para garantir máxima reprodutibilidade.
+    Fixa todas as sementes pseudo-aleatórias para os resultados serem reproduzíveis.
     """
     random.seed(seed)
     os.environ['PYTHONHASHSEED'] = str(seed)
